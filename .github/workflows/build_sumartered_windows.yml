@@ -57,7 +57,8 @@ jobs:
         working-directory: Monitor-Windows
         shell: bash
         run: |
-          echo "__version__ = \"${{ steps.version.outputs.version }}\"" > src/version.py
+          sed -i "s/^__version__ = .*/__version__ = \"${{ steps.version.outputs.version }}\"/" src/version.py
+          cat src/version.py
 
       - name: Generar icono
         working-directory: Monitor-Windows

@@ -1,22 +1,72 @@
 """SumarteRed Monitor - Windows Entry Point."""
 
 import logging
+import os
 import sys
 import threading
 
-# Configure logging early
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s [%(levelname)s] %(name)s: %(message)s',
-    handlers=[
-        logging.StreamHandler(sys.stdout),
-    ],
-)
+
+def _ensure_single_instance() -> None:
+    """Exit immediately if another instance is already running.
+
+    Uses a Windows named mutex on Windows, and a lock file on macOS/Linux.
+    """
+    if sys.platform == "win32":
+        import ctypes
+        _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, "SumarteRedMonitor_SingleInstance")
+        if ctypes.windll.kernel32.GetLastError() == 183:   # ERROR_ALREADY_EXISTS
+            sys.exit(0)
+        # Keep _mutex referenced so it isn't GC'd for the lifetime of the process
+        # (storing on the module keeps it alive without polluting locals)
+        sys.modules[__name__]._single_instance_mutex = _mutex
+    else:
+        import fcntl
+        lock_path = os.path.join(os.path.expanduser("~"), ".sumartered_monitor.lock")
+        lock_file = open(lock_path, "w")
+        try:
+            fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            sys.exit(0)
+        sys.modules[__name__]._single_instance_lock = lock_file
+
+
+def _setup_logging() -> None:
+    """Write logs to %LOCALAPPDATA%\SumarteRed Monitor\logs\monitor.log"""
+    log_dir = os.path.join(
+        os.environ.get('LOCALAPPDATA', os.path.expanduser('~')),
+        'SumarteRed Monitor', 'logs',
+    )
+    os.makedirs(log_dir, exist_ok=True)
+    log_path = os.path.join(log_dir, 'monitor.log')
+
+    fmt = logging.Formatter('%(asctime)s [%(levelname)s] %(name)s: %(message)s')
+
+    file_handler = logging.handlers.RotatingFileHandler(
+        log_path, maxBytes=2 * 1024 * 1024, backupCount=3, encoding='utf-8',
+    )
+    file_handler.setFormatter(fmt)
+
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    root.addHandler(file_handler)
+    # Also keep stdout for development runs
+    if sys.stdout and not getattr(sys, 'frozen', False):
+        sh = logging.StreamHandler(sys.stdout)
+        sh.setFormatter(fmt)
+        root.addHandler(sh)
+
+    root.info("Log file: %s", log_path)
+
+
+import logging.handlers  # noqa: E402
+_setup_logging()
 
 logger = logging.getLogger(__name__)
 
 
 def main() -> None:
+    _ensure_single_instance()
+
     from src.config import ConfigManager
     from src.catalog_store import CatalogStore
     from src.catalog_manager import CatalogManager

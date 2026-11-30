@@ -26,6 +26,8 @@ class AudioCaptureManager:
         self._thread: Optional[threading.Thread] = None
         self._audio_detected_at: float = 0.0
         self._stop_event = threading.Event()
+        # Actual sample rate detected from WASAPI device (may differ from SAMPLE_RATE)
+        self.actual_sample_rate: int = self.SAMPLE_RATE
 
     # ------------------------------------------------------------------
     # Public API
@@ -51,14 +53,14 @@ class AudioCaptureManager:
     @property
     def current_rms(self) -> float:
         """RMS of the last 0.5 seconds of buffered audio."""
-        samples = self._get_last_n_samples(int(self.SAMPLE_RATE * 0.5))
+        samples = self._get_last_n_samples(int(self.actual_sample_rate * 0.5))
         if samples is None or len(samples) == 0:
             return 0.0
         return float(np.sqrt(np.mean(samples.astype(np.float64) ** 2)))
 
     def capture_sample(self, seconds: float = 20.0) -> Optional[np.ndarray]:
         """Return the last `seconds` of buffered mono float32 audio, or None."""
-        n = int(self.SAMPLE_RATE * seconds)
+        n = int(self.actual_sample_rate * seconds)
         samples = self._get_last_n_samples(n)
         if samples is None or len(samples) < n:
             return None
@@ -93,17 +95,56 @@ class AudioCaptureManager:
                     id=str(speaker.name),
                     include_loopback=True,
                 )
-                logger.info("AudioCaptureManager: using loopback device '%s'", mic.name)
+                logger.info(
+                    "AudioCaptureManager: using loopback device '%s' (requesting %d Hz)",
+                    mic.name, self.SAMPLE_RATE,
+                )
                 with mic.recorder(
                     samplerate=self.SAMPLE_RATE,
                     channels=self.CHANNELS,
                 ) as recorder:
+                    # Empirical sample-rate detection: measure actual samples/second
+                    # over the first 3 seconds to detect WASAPI native rate mismatch.
+                    rate_detection_samples = 0
+                    rate_detection_start = time.monotonic()
+                    rate_detected = False
+
                     while not self._stop_event.is_set():
                         data = recorder.record(numframes=self.CHUNK_FRAMES)
                         # data shape: (frames, channels) → flatten to 1D
                         mono = data[:, 0] if data.ndim > 1 else data.ravel()
                         self._push_chunk(mono.astype(np.float32))
                         self._update_audio_detected(mono)
+
+                        # Accumulate for rate detection during first 3 seconds
+                        if not rate_detected:
+                            rate_detection_samples += len(mono)
+                            elapsed = time.monotonic() - rate_detection_start
+                            if elapsed >= 3.0:
+                                empirical = rate_detection_samples / elapsed
+                                # Round to nearest standard rate
+                                if empirical > 46000:
+                                    detected_rate = 48000
+                                elif empirical > 43000:
+                                    detected_rate = 44100
+                                else:
+                                    detected_rate = int(round(empirical / 100) * 100)
+
+                                logger.warning(
+                                    "AudioCaptureManager: SAMPLE RATE CHECK — "
+                                    "requested=%d Hz, empirical=%.1f Hz, using=%d Hz. "
+                                    "%s",
+                                    self.SAMPLE_RATE, empirical, detected_rate,
+                                    "MISMATCH — fingerprints will use corrected rate"
+                                    if detected_rate != self.SAMPLE_RATE
+                                    else "OK",
+                                )
+                                self.actual_sample_rate = detected_rate
+                                # Update buffer capacity to match actual rate
+                                with self._lock:
+                                    self._max_samples = detected_rate * self.BUFFER_SECONDS
+                                rate_detected = True
+
             except Exception as exc:
                 if self._stop_event.is_set():
                     break

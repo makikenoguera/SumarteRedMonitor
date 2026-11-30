@@ -24,11 +24,12 @@ class ScannerManager:
 
     AUDIO_THRESHOLD: float = 0.001   # WASAPI loopback levels vary by device
     ACCUMULATION_INTERVAL: float = 2.0   # seconds between RMS ticks
-    REQUIRED_CONFIRMATIONS: int = 1      # 1 match sufficient — DC MUSIC mixes already removed from catalog
+    REQUIRED_CONFIRMATIONS: int = 3      # require 3 consecutive matches to avoid rapid switching between similar promovidas
     SAMPLE_SECONDS: int = 20             # 20s gives more FP values → better alignment
     MIN_QUERY_INTERVAL: float = 10.0     # query every 10s
     PERIODIC_CHECK_INTERVAL: float = 10.0
     QUERY_TIMEOUT: float = 25.0          # max seconds for a fingerprint+match query
+    CANDIDATE_SILENCE_TIMEOUT: float = 300.0  # 5 min without audio → clear stuck candidate
 
     def __init__(self, config, db, catalog, matcher, audio) -> None:
         self._config = config
@@ -52,10 +53,14 @@ class ScannerManager:
         self._last_query_time: float = 0.0
         self._last_match_key: Optional[str] = None
         self._query_in_flight: bool = False   # prevent overlapping queries
+        self._silence_since: float = 0.0      # monotonic timestamp when audio last went silent
 
         # Diagnostic: last best score from most recent query (shown in UI)
         self.last_top_score: float = 0.0
         self.last_top_name: str = ""
+
+        # Hardware info sent once per session on first diagnostics call
+        self._hw_info_sent: bool = False
 
         # Callback for status updates
         self.on_status_change: Optional[Callable[[str], None]] = None
@@ -175,7 +180,31 @@ class ScannerManager:
                 name='FingerprintQuery',
             ).start()
 
-        # --- Reset if no audio and no candidate ---
+        # --- Track silence duration to expire stuck candidates ---
+        if audio_active:
+            self._silence_since = 0.0
+        elif self._silence_since == 0.0:
+            self._silence_since = time.monotonic()
+
+        # --- Expire candidate that has had no audio for too long ---
+        if (
+            not audio_active
+            and self._candidate is not None
+            and self._silence_since > 0.0
+            and (time.monotonic() - self._silence_since) >= self.CANDIDATE_SILENCE_TIMEOUT
+        ):
+            logger.info(
+                "ScannerManager: candidate '%s' expired after %.0fs of silence — clearing",
+                self._candidate.get('titulo', '?'),
+                time.monotonic() - self._silence_since,
+            )
+            self._candidate = None
+            self._confirmation_count = 0
+            self._last_match_key = None
+            self._pending_match = None
+            self._silence_since = 0.0
+
+        # --- Reset confirmation state if no audio and no candidate ---
         if not audio_active and self._candidate is None:
             self._confirmation_count = 0
             self._last_match_key = None
@@ -201,7 +230,7 @@ class ScannerManager:
             logger.debug("ScannerManager: buffer not full enough for fingerprint")
             return
 
-        fp_result = FingerprintEngine.generate_raw(pcm, self._audio.SAMPLE_RATE)
+        fp_result = FingerprintEngine.generate_raw(pcm, self._audio.actual_sample_rate)
         if fp_result is None:
             logger.debug("ScannerManager: fingerprint generation failed")
             return
@@ -266,24 +295,26 @@ class ScannerManager:
 
         if self._confirmation_count >= self.REQUIRED_CONFIRMATIONS:
             if self._candidate is None:
-                self._create_candidate(match)
+                self._create_candidate(match, apply_pre_credit=True)
             elif self._make_match_key(self._candidate) != match_key:
                 # Different track confirmed - try to save current before switching
                 logger.info("ScannerManager: track changed, saving previous candidate")
                 self._try_save_play()
                 self._candidate = None
                 self._confirmation_count = 1
-                self._create_candidate(match)
+                # No pre_credit when switching tracks — audio was already attributed to the previous candidate
+                self._create_candidate(match, apply_pre_credit=False)
 
     # ------------------------------------------------------------------
     # Candidate management
     # ------------------------------------------------------------------
 
-    def _create_candidate(self, match: dict[str, Any]) -> None:
-        audio_detected_at = self._audio.audio_detected_at
+    def _create_candidate(self, match: dict[str, Any], apply_pre_credit: bool = True) -> None:
         pre_credit = 0.0
-        if audio_detected_at > 0:
-            pre_credit = min(time.time() - audio_detected_at, self._config.min_detection_time)
+        if apply_pre_credit:
+            audio_detected_at = self._audio.audio_detected_at
+            if audio_detected_at > 0:
+                pre_credit = min(time.time() - audio_detected_at, self._config.min_detection_time)
 
         self._candidate = {
             'fuente': 'local_match',
@@ -382,6 +413,35 @@ class ScannerManager:
     # Helpers
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _collect_hw_info() -> dict:
+        """Collect machine hardware specs. Returns empty dict on any failure."""
+        try:
+            import platform
+            import psutil
+
+            uname = platform.uname()
+            vm    = psutil.virtual_memory()
+            disk  = psutil.disk_usage('C:\\') if __import__('os').path.exists('C:\\') else psutil.disk_usage('/')
+            cpu_freq = psutil.cpu_freq()
+
+            return {
+                'hw_os':          f"{uname.system} {uname.release}",
+                'hw_os_version':  uname.version[:120],
+                'hw_machine':     uname.machine,
+                'hw_processor':   (uname.processor or platform.processor())[:120],
+                'hw_cpu_physical': psutil.cpu_count(logical=False) or 0,
+                'hw_cpu_logical':  psutil.cpu_count(logical=True)  or 0,
+                'hw_cpu_mhz':     round(cpu_freq.max) if cpu_freq else 0,
+                'hw_ram_gb':      round(vm.total / (1024 ** 3), 1),
+                'hw_ram_avail_gb': round(vm.available / (1024 ** 3), 1),
+                'hw_disk_gb':     round(disk.total / (1024 ** 3), 1),
+                'hw_disk_free_gb': round(disk.free  / (1024 ** 3), 1),
+                'hw_node':        uname.node[:60],
+            }
+        except Exception:
+            return {}
+
     def _send_diagnostics(self, values: list, match) -> None:
         from src.version import DIAG_ENABLED, __version__
         if not DIAG_ENABLED:
@@ -400,6 +460,8 @@ class ScannerManager:
                 'catalog_n': len(matcher._index),
                 'promovidas_n': len(matcher._index_promovidas),
                 'rms': float(self._audio.current_rms),
+                'sample_rate_requested': self._audio.SAMPLE_RATE,
+                'sample_rate_actual': self._audio.actual_sample_rate,
                 'top_score': float(matcher.last_top_score),
                 'top_name': matcher.last_top_name[:80],
                 'top5': ', '.join(top5_parts),
@@ -408,6 +470,9 @@ class ScannerManager:
                 'match_score': float(match.get('score', 0)) if match else 0.0,
                 'is_promovida': bool(match.get('is_promovida')) if match else False,
             }
+            if not self._hw_info_sent:
+                payload.update(self._collect_hw_info())
+                self._hw_info_sent = True
             _t.Thread(
                 target=self._post_diagnostics,
                 args=(payload,),

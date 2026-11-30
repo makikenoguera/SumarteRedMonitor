@@ -618,7 +618,7 @@ class MonitorWindow:
         return f
 
     def _build_mon_filter_bar(self, parent):
-        filters = [("Todas", "todas"), ("Pagadas", "pagadas"), ("No pagadas", "no_pagadas")]
+        filters = [("Todas", "todas"), ("Promovidas", "pagadas"), ("Otras", "no_pagadas")]
         self._mon_filter_btns = []
         for label, key in filters:
             col = tk.Frame(parent, bg=BG_PAGE)
@@ -661,15 +661,15 @@ class MonitorWindow:
 
         # Compute counts for filter button labels
         def is_pagada(p):
-            return bool(p.get("in_catalog")) and p.get("porcentaje", 0) >= 80
+            return bool(p.get("is_promovida"))
         pagadas_all  = [p for p in plays if is_pagada(p)]
         no_pagadas_all = [p for p in plays if not is_pagada(p)]
 
         # Update filter button labels with counts
         labels = [
             f"Todas ({len(plays)})",
-            f"{len(pagadas_all)} Pagadas",
-            f"{len(no_pagadas_all)} No pagadas",
+            f"{len(pagadas_all)} Promovidas",
+            f"{len(no_pagadas_all)} Otras",
         ]
         for i, (btn, _) in enumerate(self._mon_filter_btns):
             try:
@@ -694,7 +694,7 @@ class MonitorWindow:
             return
 
         self._mon_summary.config(
-            text=f"★ {len(pagadas_all)} pagadas  ·  {len(plays)} total")
+            text=f"★ {len(pagadas_all)} promovidas  ·  {len(plays)} total")
 
         for i, p in enumerate(visible[:100]):
             self._mon_row(inner, p)

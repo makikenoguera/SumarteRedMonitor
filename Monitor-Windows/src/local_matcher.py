@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 
 class LocalMatcher:
-    threshold: float = 0.50          # WASAPI loopback vs MP3/AAC-YouTube — tuned empirically
+    threshold: float = 0.52          # WASAPI loopback vs MP3/AAC-YouTube — noise floor ~0.50; lowered for small catalog (≤10 tracks)
     min_query_len: int = 20           # minimum FP values to attempt a match
     max_duration_seg: float = 600.0   # ignore tracks longer than 10 min (compilations/mixes)
 
@@ -32,20 +32,21 @@ class LocalMatcher:
         ]
         promovidas = [e for e in all_entries if e.get('is_promovida')]
 
-        # Pre-convert FP lists to numpy arrays for fast matching
+        # Pre-convert FP lists to numpy arrays for fast matching.
+        # Use int64 → uint32 to avoid OverflowError on Python 3.12+ when
+        # Chromaprint values come as large positive ints (> 2^31).
         for e in all_entries:
             fp = e.get('fp', [])
             if isinstance(fp, list):
-                # Chromaprint values are signed int32; reinterpret bits as uint32
-                e['_fp_np'] = np.array(fp, dtype=np.int32).view(np.uint32)
+                e['_fp_np'] = np.array(fp, dtype=np.int64).astype(np.uint32)
             elif isinstance(fp, np.ndarray):
-                e['_fp_np'] = fp.astype(np.int32).view(np.uint32)
+                e['_fp_np'] = fp.astype(np.int64).astype(np.uint32)
             else:
                 e['_fp_np'] = np.array([], dtype=np.uint32)
 
         with self._lock:
             self._index = all_entries
-            self._index_promovidas = promovidas
+            self._index_promovidas = promovidas  # kept for diagnostics / future use
 
         logger.info(
             "LocalMatcher: loaded %d tracks (%d promovidas)",
@@ -53,30 +54,25 @@ class LocalMatcher:
         )
 
     def match(self, query: list[int]) -> dict[str, Any] | None:
-        """Try to match query fingerprint against local catalog."""
+        """Try to match query fingerprint against local catalog.
+
+        Always searches the full catalog so that a non-promovida playing (e.g.
+        Café Tacuba) beats any promovida false-positive: the actual song in the
+        catalog wins with a higher score, and is_promovida=False is returned.
+        """
         if not query or len(query) < self.min_query_len:
             return None
 
-        q_np = np.array(query, dtype=np.int32).view(np.uint32)
+        q_np = np.array(query, dtype=np.int64).astype(np.uint32)
 
         with self._lock:
             index_copy = list(self._index)
-            promovidas_copy = list(self._index_promovidas)
 
-        # Phase 1: promovidas first (fast — typically ≤10 tracks)
-        if promovidas_copy:
-            result = self._search_numpy(q_np, promovidas_copy, label="promovidas")
-            if result is not None:
-                self.last_top_score = result['score']
-                self.last_top_name  = f"{result['artista']} - {result['titulo']}"
-                return result
-
-        # Phase 2: full index (vectorized numpy — fast even at 4520 tracks)
+        # Search the full catalog — best match wins regardless of promovida flag
         result = self._search_numpy(q_np, index_copy, label="full")
         if result is not None:
             self.last_top_score = result['score']
             self.last_top_name  = f"{result['artista']} - {result['titulo']}"
-        # Keep last_top from promovidas phase even if full-index found nothing
         return result
 
     # ------------------------------------------------------------------
