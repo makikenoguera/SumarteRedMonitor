@@ -6,7 +6,11 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[('fpcalc.exe', '.')],
-    datas=[],
+    datas=[
+        ('assets/icon.png', 'assets'),
+        ('assets/icon.ico', 'assets'),
+        ('assets/logo.png', 'assets'),
+    ],
     hiddenimports=[
         'soundcard',
         'pystray',
@@ -14,6 +18,8 @@ a = Analysis(
         'PIL',
         'PIL.Image',
         'PIL.ImageDraw',
+        'PIL.ImageOps',
+        'PIL.ImageTk',
         'tkinter',
         'tkinter.ttk',
         'tkinter.messagebox',

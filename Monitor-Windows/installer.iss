@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "1.2.12"
+  #define MyAppVersion "1.2.13"
 #endif
 
 [Setup]
@@ -13,6 +13,8 @@ DefaultGroupName=SumarteRed Monitor
 OutputDir=Output
 OutputBaseFilename=SumarteRedMonitor_Setup
 SetupIconFile=assets\icon.ico
+WizardImageFile=assets\wizard_large.bmp,assets\wizard_large@2x.bmp
+WizardSmallImageFile=assets\wizard_small.bmp,assets\wizard_small@2x.bmp
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern

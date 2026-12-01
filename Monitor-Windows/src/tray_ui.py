@@ -6,7 +6,9 @@ Design matches the macOS app: light theme, 3-tab monitor window
 
 import datetime
 import logging
+import os
 import queue
+import sys
 import threading
 import webbrowser
 from typing import Optional
@@ -15,7 +17,7 @@ import tkinter as tk
 from tkinter import ttk
 
 import pystray
-from PIL import Image, ImageDraw
+from PIL import Image, ImageOps, ImageTk
 
 logger = logging.getLogger(__name__)
 
@@ -49,34 +51,30 @@ FONT_BIG    = ("Segoe UI", 22, "bold")
 
 # ── Tray icon ─────────────────────────────────────────────────────────────────
 
+def asset_path(name: str) -> str:
+    """Path to a bundled file in assets/ (PyInstaller onefile or source checkout)."""
+    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    return os.path.join(base, "assets", name)
+
+
 def make_icon(active: bool) -> Image.Image:
-    """SumarteRed brand icon: orange rounded square with diagonal white stripes."""
-    size = 64
-    img  = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(img)
-    color = (255, 107, 53, 255) if active else (150, 150, 150, 255)
-    radius = size // 6
-    draw.rounded_rectangle([0, 0, size - 1, size - 1], radius=radius, fill=color)
+    """SumarteRed brand icon; greyed out while scanning is paused."""
+    img = Image.open(asset_path("icon.png")).convert("RGBA").resize((64, 64), Image.LANCZOS)
+    if active:
+        return img
+    grey = ImageOps.grayscale(img).convert("RGBA")
+    grey.putalpha(img.getchannel("A"))
+    return grey
 
-    # Diagonal white stripes (bottom-left → top-right, 45°)
-    sw = max(1, size // 8)
-    for off in (-size // 5, 0, size // 5):
-        pts = [
-            (off - sw, size),
-            (off + sw, size),
-            (off + size + sw, 0),
-            (off + size - sw, 0),
-        ]
-        draw.polygon(pts, fill=(255, 255, 255, 230))
 
-    # Re-clip to rounded square
-    mask = Image.new('L', (size, size), 0)
-    ImageDraw.Draw(mask).rounded_rectangle(
-        [0, 0, size - 1, size - 1], radius=radius, fill=255
-    )
-    result = Image.new('RGBA', (size, size), (0, 0, 0, 0))
-    result.paste(img, mask=mask)
-    return result
+def _new_root() -> tk.Tk:
+    """tk.Tk() with the SumarteRed icon in the title bar and taskbar (inherited by Toplevels)."""
+    root = tk.Tk()
+    try:
+        root.iconbitmap(default=asset_path("icon.ico"))
+    except tk.TclError:
+        logger.warning("TrayUI: could not load icon.ico, using default window icon")
+    return root
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -221,7 +219,7 @@ class MonitorWindow:
                 self._thread = None
 
     def _run_inner(self) -> None:
-        root = tk.Tk()
+        root = _new_root()
         with self._lock:
             self._root = root   # assign inside lock so show() sees it immediately
         root.title(f"{APP_NAME}  v{APP_VERSION}")
@@ -292,17 +290,12 @@ class MonitorWindow:
         left = tk.Frame(hdr, bg=BG_HEADER)
         left.pack(side="left", padx=14, pady=10)
 
-        # Orange icon square
-        icon_frame = tk.Frame(left, bg=BRAND, width=30, height=30)
-        icon_frame.pack(side="left")
-        icon_frame.pack_propagate(False)
-        tk.Label(icon_frame, text="♪", bg=BRAND, fg="white",
-                 font=("Segoe UI", 13, "bold")).place(relx=0.5, rely=0.5, anchor="center")
-
         title_f = tk.Frame(left, bg=BG_HEADER)
-        title_f.pack(side="left", padx=(8, 0))
-        tk.Label(title_f, text=APP_NAME, bg=BG_HEADER, fg=TEXT_MAIN,
-                 font=("Segoe UI", 12, "bold")).pack(anchor="w")
+        title_f.pack(side="left")
+        logo = Image.open(asset_path("logo.png")).convert("RGBA")
+        logo = logo.resize((round(logo.width * 26 / logo.height), 26), Image.LANCZOS)
+        self._logo_img = ImageTk.PhotoImage(logo, master=parent)  # keep a reference
+        tk.Label(title_f, image=self._logo_img, bg=BG_HEADER).pack(anchor="w")
         self._venue_lbl = tk.Label(title_f, text="", bg=BG_HEADER, fg=TEXT_LBL,
                                     font=FONT_SMALL)
         self._venue_lbl.pack(anchor="w")
@@ -1275,7 +1268,7 @@ class ConfigDialog:
         t.start()
 
     def _run(self) -> None:
-        root = tk.Tk()
+        root = _new_root()
         self._root = root
         root.title(f"{APP_NAME}  v{APP_VERSION} — Configuración")
         root.resizable(False, False)
@@ -1427,7 +1420,7 @@ class TrayUI:
                 self._scanner._matcher._index_promovidas.clear()
             logger.info("TrayUI: catalog reset requested — triggering full re-download")
             # Show brief notification
-            root = tk.Tk()
+            root = _new_root()
             root.withdraw()
             messagebox.showinfo(
                 "Actualizar catálogo",
@@ -1450,7 +1443,7 @@ class TrayUI:
         import time, platform, sys
         import numpy as np
 
-        root = tk.Tk()
+        root = _new_root()
         root.title("Diagnóstico del sistema")
         root.geometry("520x480")
         root.resizable(False, False)
