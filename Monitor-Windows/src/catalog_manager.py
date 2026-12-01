@@ -40,6 +40,24 @@ class CatalogManager:
             except Exception as exc:
                 logger.error("CatalogManager.check_for_updates error: %s", exc, exc_info=True)
 
+    def force_full_download(self) -> bool:
+        """Re-download the whole catalog. The current catalog is kept unless the
+        download succeeds with tracks; on failure `last_error` says why."""
+        if not self._config.is_activated:
+            CatalogManager.last_error = "El equipo no está configurado"
+            return False
+
+        with self._lock:
+            CatalogManager.last_error = ""
+            data = self._fetch_full()
+            if not data:
+                return False
+            if not data.get('tracks'):
+                CatalogManager.last_error = "El servidor devolvió un catálogo vacío"
+                return False
+            self._apply_catalog_data(data, full_replace=True)
+            return True
+
     # ------------------------------------------------------------------
     # Internal
     # ------------------------------------------------------------------
@@ -58,6 +76,7 @@ class CatalogManager:
             data = resp.json()
             return int(data.get('version', 0))
         except Exception as exc:
+            CatalogManager.last_error = f"{type(exc).__name__}: {exc}"
             logger.error("CatalogManager: error fetching server version: %s", exc)
             return None
 

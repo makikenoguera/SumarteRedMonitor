@@ -91,28 +91,37 @@ def main() -> None:
     matcher.reload(entries)
     logger.info("Loaded %d tracks from local catalog", len(entries))
 
-    catalog_mgr = CatalogManager(config, catalog, matcher) if config.is_activated else None
-    tray = TrayUI(config, scanner, sync, db, catalog_manager=catalog_mgr)
+    catalog_mgr = CatalogManager(config, catalog, matcher)
+
+    def _on_activated() -> None:
+        """Called after the venue is verified and saved: start everything now."""
+        threading.Thread(target=catalog_mgr.check_for_updates, daemon=True,
+                         name='CatalogFirstSync').start()
+        if not scanner.is_scanning:
+            scanner.start()
+
+    tray = TrayUI(config, scanner, sync, db, catalog_manager=catalog_mgr,
+                  on_activated=_on_activated)
+
+    def _catalog_loop() -> None:
+        """Sync catalog at startup then every 6 hours. Retries every 60s if empty."""
+        import time
+        while True:
+            catalog_mgr.check_for_updates()
+            # If catalog is still empty after sync (or not configured yet), retry sooner
+            if catalog.track_count == 0:
+                if config.is_activated:
+                    logger.warning("Catalog still empty after sync, retrying in 60s")
+                time.sleep(60)
+            else:
+                time.sleep(6 * 3600)
+
+    # Catalog loop and sync are no-ops until the venue is configured
+    threading.Thread(target=_catalog_loop, daemon=True, name='CatalogSync').start()
+    sync.start()
 
     if config.is_activated:
-
-        def _catalog_loop() -> None:
-            """Sync catalog at startup then every 6 hours. Retries every 60s if empty."""
-            import time
-            while True:
-                catalog_mgr.check_for_updates()
-                # If catalog is still empty after sync, retry sooner
-                if catalog.track_count == 0:
-                    logger.warning("Catalog still empty after sync, retrying in 60s")
-                    time.sleep(60)
-                else:
-                    time.sleep(6 * 3600)
-
-        threading.Thread(target=_catalog_loop, daemon=True, name='CatalogSync').start()
-
-        # Start scanner and sync
         scanner.start()
-        sync.start()
     else:
         logger.info("Not activated - waiting for configuration")
 

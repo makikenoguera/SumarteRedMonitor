@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "1.2.13"
+  #define MyAppVersion "1.2.14"
 #endif
 
 [Setup]
@@ -18,6 +18,7 @@ WizardSmallImageFile=assets\wizard_small.bmp,assets\wizard_small@2x.bmp
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+DisableWelcomePage=no
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 MinVersion=10.0.17763

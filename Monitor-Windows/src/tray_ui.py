@@ -152,10 +152,11 @@ class MonitorWindow:
     REFRESH_MS  = 3000
     PROMO_CACHE_TTL = 300   # seconds before re-fetching promovidas
 
-    def __init__(self, config, scanner, db) -> None:
+    def __init__(self, config, scanner, db, on_activated=None) -> None:
         self._config  = config
         self._scanner = scanner
         self._db      = db
+        self._on_activated = on_activated
 
         self._root: Optional[tk.Tk] = None
         self._lock   = threading.Lock()
@@ -1063,6 +1064,8 @@ class MonitorWindow:
                 self._config.save()
                 status_var.set(f"✅ Verificado: {result.get('nombre_local', vid)}")
                 status_lbl.config(fg="green")
+                if self._on_activated:
+                    self._on_activated()
                 dlg.after(1500, dlg.destroy)
             else:
                 status_var.set("Error: no se pudo verificar el local. Revisa los datos.")
@@ -1253,14 +1256,15 @@ class MonitorWindow:
             t.start()
 
     def _standalone_config(self):
-        ConfigDialog(self._config).show()
+        ConfigDialog(self._config, self._on_activated).show()
 
 
 # ── Standalone Config Dialog (used when monitor window is closed) ─────────────
 
 class ConfigDialog:
-    def __init__(self, config) -> None:
+    def __init__(self, config, on_activated=None) -> None:
         self._config = config
+        self._on_activated = on_activated
         self._root: Optional[tk.Tk] = None
 
     def show(self) -> None:
@@ -1327,9 +1331,8 @@ class ConfigDialog:
                 self._config.save()
                 status_var.set(f"✅ Verificado: {result.get('nombre_local', vid)}")
                 status_lbl.config(fg="green")
-                # Auto-start scanner after first configuration
-                if not self._scanner.is_scanning:
-                    self._scanner.start()
+                if self._on_activated:
+                    self._on_activated()
                 root.after(1500, root.destroy)
             else:
                 status_var.set("Error: no se pudo verificar el local. Revisa los datos.")
@@ -1347,7 +1350,8 @@ class ConfigDialog:
 # ── Tray UI ───────────────────────────────────────────────────────────────────
 
 class TrayUI:
-    def __init__(self, config, scanner, sync_manager, db, catalog_manager=None) -> None:
+    def __init__(self, config, scanner, sync_manager, db, catalog_manager=None,
+                 on_activated=None) -> None:
         self._config  = config
         self._scanner = scanner
         self._sync    = sync_manager
@@ -1356,8 +1360,8 @@ class TrayUI:
         self._active  = False
         self._status_text = ""
 
-        self._config_dialog  = ConfigDialog(config)
-        self._monitor_window = MonitorWindow(config, scanner, db)
+        self._config_dialog  = ConfigDialog(config, on_activated)
+        self._monitor_window = MonitorWindow(config, scanner, db, on_activated)
 
         scanner.on_status_change = self._on_scanner_status
 
@@ -1412,25 +1416,36 @@ class TrayUI:
         try:
             if self._catalog_manager is None:
                 return
-            # Reset local version → catalog_manager will trigger full re-download
-            self._catalog_manager._store.local_version = 0
-            # Clear matcher index immediately so the UI reflects 0 while downloading
-            with self._scanner._matcher._lock:
-                self._scanner._matcher._index.clear()
-                self._scanner._matcher._index_promovidas.clear()
-            logger.info("TrayUI: catalog reset requested — triggering full re-download")
-            # Show brief notification
+            logger.info("TrayUI: catalog reset requested — downloading full catalog")
+            prev_status = self._status_text
+            self._status_text = "Actualizando catálogo…"
+            if self._icon:
+                self._refresh_icon()
+
+            ok = self._catalog_manager.force_full_download()
+
+            self._status_text = prev_status
+            if self._icon:
+                self._refresh_icon()
             root = _new_root()
             root.withdraw()
-            messagebox.showinfo(
-                "Actualizar catálogo",
-                "Descargando catálogo desde el servidor…\n"
-                "El escáner se reanudará automáticamente.",
-                parent=root,
-            )
+            if ok:
+                messagebox.showinfo(
+                    "Actualizar catálogo",
+                    f"Catálogo actualizado: {len(self._scanner._matcher._index)} canciones.",
+                    parent=root,
+                )
+            else:
+                err = self._catalog_manager.last_error
+                if "401" in err:
+                    err = "El servidor rechazó la API Key de este equipo. Revisa la configuración."
+                messagebox.showwarning(
+                    "Actualizar catálogo",
+                    "No se pudo descargar el catálogo. Se conserva el catálogo anterior.\n\n"
+                    f"{err}",
+                    parent=root,
+                )
             root.destroy()
-            # Trigger sync in this thread
-            self._catalog_manager.check_for_updates()
         except Exception as exc:
             logger.error("TrayUI._do_reset_catalog error: %s", exc, exc_info=True)
 
