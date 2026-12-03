@@ -12,6 +12,7 @@ struct ContentView: View {
     @State private var refreshTimer: Timer?
     @State private var selectedTab = 1
     @State private var showSettings = false
+    @State private var confirmChangeVenue = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -353,6 +354,8 @@ struct ContentView: View {
                     settingsRow(label: "API Key",
                                 value: config.config.apiKey.isEmpty ? "—" :
                                        "••••••••" + config.config.apiKey.suffix(6))
+                    Divider().overlay(SRColor.border).padding(.leading, 16)
+                    changeVenueRow
                 }
 
                 // ── Reconocimiento Acústico ───────────────────────────
@@ -540,6 +543,33 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    // Plays pendientes viajan con el venueId con que se grabaron; el servidor los
+    // rechazaría con la llave de otro local, así que se exige sincronizar antes.
+    private var changeVenueRow: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Button("Cambiar local…") { confirmChangeVenue = true }
+                .font(.system(size: 13))
+                .buttonStyle(.plain)
+                .foregroundColor(pendingCount > 0 ? SRColor.textLabel : SRColor.brand)
+                .disabled(pendingCount > 0)
+            if pendingCount > 0 {
+                Text("Hay \(pendingCount) reproducciones por enviar. Espera a que se sincronicen para cambiar de local.")
+                    .font(.system(size: 10))
+                    .foregroundColor(SRColor.textSecond)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .alert("¿Cambiar de local?", isPresented: $confirmChangeVenue) {
+            Button("Cancelar", role: .cancel) {}
+            Button("Cambiar", role: .destructive) {
+                (NSApp.delegate as? AppDelegate)?.deactivate()
+            }
+        } message: {
+            Text("Se borran el Venue ID y la API Key de este equipo y tendrás que ingresar los del nuevo local.")
+        }
     }
 
     private func settingsStackRow(label: String, value: String) -> some View {

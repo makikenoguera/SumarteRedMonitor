@@ -87,4 +87,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         syncManager.start()
         menuBarManager?.updateStatus(.connected)
     }
+
+    // MARK: - Cambiar de local
+    /// Detiene los servicios y borra la configuración; RootView vuelve a SetupView.
+    func deactivate() {
+        scannerManager.stop()
+        syncManager.stop()
+        configManager.reset()
+        menuBarManager?.updateStatus(.disconnected)
+    }
 }

@@ -18,7 +18,7 @@ BUILD=$(find ~/Library/Developer/Xcode/DerivedData/SumarteRedMonitor-*/Build/Pro
 [ -z "$BUILD" ] && echo "❌ No se encontró el build" && exit 1
 
 echo "▶ Detener app..."
-pkill -f "SumarteRedMonit" 2>/dev/null; sleep 1
+pkill -f "SumarteRedMonit" 2>/dev/null || true; sleep 1
 
 echo "▶ Instalar en $INSTALL_PATH..."
 rm -rf "$INSTALL_PATH"
