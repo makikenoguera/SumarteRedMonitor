@@ -309,7 +309,7 @@ struct ContentView: View {
         case .notConfigured:
             HStack(spacing: 8) {
                 Image(systemName: "key.slash").foregroundColor(SRColor.venueOrange).font(.system(size: 16))
-                Text("Venue no configurado").font(.system(size: 12)).foregroundColor(SRColor.venueOrange)
+                Text("Negocio no configurado").font(.system(size: 12)).foregroundColor(SRColor.venueOrange)
             }
         default:
             HStack(spacing: 8) {
@@ -343,9 +343,9 @@ struct ContentView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
 
-                // ── Venue ──────────────────────────────────────────────
-                settingsSection(title: "Venue") {
-                    settingsStackRow(label: "ID", value: config.config.venueId)
+                // ── Negocio ────────────────────────────────────────────
+                settingsSection(title: "Negocio") {
+                    settingsStackRow(label: "Negocio ID", value: config.config.venueId)
                     Divider().overlay(SRColor.border).padding(.leading, 16)
                     settingsRow(label: "Nombre", value: config.config.nombreLocal.isEmpty ? "—" : config.config.nombreLocal)
                     Divider().overlay(SRColor.border).padding(.leading, 16)
@@ -479,7 +479,7 @@ struct ContentView: View {
                     ConfigManager.shared.reset()
                     (NSApp.delegate as? AppDelegate)?.panelController?.rebuild()
                 } label: {
-                    Label("Desactivar venue", systemImage: "xmark.circle")
+                    Label("Desactivar negocio", systemImage: "xmark.circle")
                         .font(.system(size: 13))
                         .foregroundColor(.red)
                 }
@@ -568,7 +568,7 @@ struct ContentView: View {
                 (NSApp.delegate as? AppDelegate)?.deactivate()
             }
         } message: {
-            Text("Se borran el Venue ID y la API Key de este equipo y tendrás que ingresar los del nuevo local.")
+            Text("Se borran el Negocio ID y la API Key de este equipo y tendrás que ingresar los del nuevo local.")
         }
     }
 

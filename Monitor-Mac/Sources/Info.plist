@@ -29,7 +29,7 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>SumarteRed Monitor necesita acceso al micrófono para escuchar y reconocer las canciones que suenan en el venue.</string>
+	<string>SumarteRed Monitor necesita acceso al micrófono para escuchar y reconocer las canciones que suenan en el negocio.</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>SumarteRed Monitor captura el audio del sistema para identificar las canciones reproducidas y reportar los plays correctamente.</string>
 </dict>

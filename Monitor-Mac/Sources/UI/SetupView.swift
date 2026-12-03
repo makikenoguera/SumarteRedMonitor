@@ -25,7 +25,7 @@ struct SetupView: View {
                     .foregroundColor(.accentColor)
                 Text("SumarteRed Monitor")
                     .font(.title.bold())
-                Text("Activa tu venue para comenzar a monitorear")
+                Text("Activa tu negocio para comenzar a monitorear")
                     .font(.subheadline)
                     .foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
@@ -38,8 +38,8 @@ struct SetupView: View {
 
                 // Venue ID
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("ID del Venue").font(.caption).foregroundColor(.secondary)
-                    TextField("Ej: VENUE-001", text: $venueId)
+                    Text("Negocio ID").font(.caption).foregroundColor(.secondary)
+                    TextField("Ej: LOCAL-123456", text: $venueId)
                         .textFieldStyle(.roundedBorder)
                         .autocorrectionDisabled()
                 }
@@ -50,9 +50,9 @@ struct SetupView: View {
                     HStack(spacing: 6) {
                         Group {
                             if showApiKey {
-                                TextField("API Key del venue", text: $apiKey)
+                                TextField("API Key del negocio", text: $apiKey)
                             } else {
-                                SecureField("API Key del venue", text: $apiKey)
+                                SecureField("API Key del negocio", text: $apiKey)
                             }
                         }
                         .textFieldStyle(.roundedBorder)
@@ -101,7 +101,7 @@ struct SetupView: View {
                 Button(action: activate) {
                     HStack {
                         if isLoading { ProgressView().scaleEffect(0.75) }
-                        Text(isLoading ? "Verificando…" : "Activar venue")
+                        Text(isLoading ? "Verificando…" : "Activar negocio")
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -158,7 +158,7 @@ struct SetupView: View {
                         }
                     } else {
                         isLoading = false
-                        errorMsg  = "Venue ID o API Key incorrectos."
+                        errorMsg  = "Negocio ID o API Key incorrectos."
                     }
 
                 case .failure(let err):

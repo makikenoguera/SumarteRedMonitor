@@ -1014,7 +1014,7 @@ class MonitorWindow:
 
         pad = {"padx": 10, "pady": 6}
 
-        tk.Label(dlg, text="Venue ID:").grid(row=0, column=0, sticky="w", **pad)
+        tk.Label(dlg, text="Negocio ID:").grid(row=0, column=0, sticky="w", **pad)
         venue_var = tk.StringVar(value=self._config.venue_id)
         tk.Entry(dlg, textvariable=venue_var, width=38).grid(row=0, column=1, **pad)
 
@@ -1281,7 +1281,7 @@ class ConfigDialog:
 
         pad = {"padx": 10, "pady": 6}
 
-        tk.Label(root, text="Venue ID:").grid(row=0, column=0, sticky="w", **pad)
+        tk.Label(root, text="Negocio ID:").grid(row=0, column=0, sticky="w", **pad)
         venue_var = tk.StringVar(value=self._config.venue_id)
         tk.Entry(root, textvariable=venue_var, width=38).grid(row=0, column=1, **pad)
 

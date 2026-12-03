@@ -117,7 +117,7 @@ class APIClient {
 
         var errorDescription: String? {
             switch self {
-            case .notConfigured: return "Venue no configurado"
+            case .notConfigured: return "Negocio no configurado"
             case .invalidURL:    return "URL del servidor inválida"
             case .unauthorized:  return "API key inválida o expirada"
             case .noData:        return "Sin datos del servidor"
